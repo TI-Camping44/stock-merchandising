@@ -1,0 +1,60 @@
+# Actualiza el stock de merchandising todos los días.
+#
+# Baja el reporte de stock de Camping 44 (datos.js, index.html y logo del
+# repositorio ROTACIONABC), arma la vista en unidades y sin costos con
+# .github/scripts/vista-sin-valor.js y guarda solo el resultado en este
+# repositorio. El reporte completo nunca se guarda acá: se baja a una carpeta
+# temporal del runner y se descarta.
+#
+# El reporte se publica cerca de las 06:15 (hora de Paraguay); esta tarea corre
+# a las 07:20. También se puede correr a mano desde la pestaña Actions.
+
+name: Actualizar stock de merchandising
+
+on:
+  schedule:
+    - cron: "20 10 * * *"
+  push:
+    branches: [main]
+    paths: [.github/scripts/vista-sin-valor.js, .github/workflows/actualizar.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: actualizar
+  cancel-in-progress: false
+
+jobs:
+  actualizar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Bajar el reporte (a una carpeta temporal)
+        run: |
+          mkdir -p "$RUNNER_TEMP/fuente"
+          base="https://raw.githubusercontent.com/TI-Camping44/ROTACIONABC/main"
+          for f in datos.js index.html LOGOC44.png; do
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/fuente/$f" "$base/$f"
+          done
+
+      - name: Armar la vista sin valorización
+        run: FUENTE="$RUNNER_TEMP/fuente" node .github/scripts/vista-sin-valor.js
+
+      - name: Guardar si cambió
+        run: |
+          git add datos.js index.html LOGOC44.png
+          if git diff --cached --quiet; then
+            echo "La vista ya estaba al día."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Actualizar stock de merchandising"
+          git push origin HEAD:main
